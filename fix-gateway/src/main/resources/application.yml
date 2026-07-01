@@ -1,0 +1,13 @@
+spring:
+  application:
+    name: fix-gateway
+  main:
+    web-application-type: none
+  redis:
+    host: ${REDIS_HOST:127.0.0.1}
+    port: ${REDIS_PORT:6379}
+
+logging:
+  level:
+    com.example.fixchain: INFO
+    quickfixj: WARN

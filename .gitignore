@@ -1,0 +1,9 @@
+target/
+*.class
+logs/
+*.log
+.idea/
+*.iml
+.vscode/
+.DS_Store
+dump.rdb
