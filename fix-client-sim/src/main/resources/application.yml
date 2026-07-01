@@ -1,0 +1,10 @@
+spring:
+  application:
+    name: fix-client-sim
+  main:
+    web-application-type: none
+
+logging:
+  level:
+    com.example.fixchain: INFO
+    quickfixj: WARN
