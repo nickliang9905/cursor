@@ -1,5 +1,6 @@
 package com.example.fixchain.exchange;
 
+import com.example.fixchain.common.fix.FixFieldCopier;
 import com.example.fixchain.common.fix.FixTags;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,7 +28,6 @@ import quickfix.field.OrderID;
 import quickfix.field.OrderQty;
 import quickfix.field.OrigClOrdID;
 import quickfix.field.Side;
-import quickfix.field.Symbol;
 
 import java.time.Duration;
 
@@ -52,14 +52,14 @@ public class ExchangeFixApplication extends MessageCracker implements Applicatio
     public void onMessage(quickfix.fix44.NewOrderSingle message, SessionID sessionID) throws FieldNotFound {
         String clOrdId = message.getClOrdID().getValue();
         char side = message.getSide().getValue();
-        String symbol = message.getSymbol().getValue();
         double qty = message.getOrderQty().getValue();
         String orderId = "EX-" + incr("exch:seq:oid");
         putOrderId(clOrdId, orderId);
 
         quickfix.fix44.ExecutionReport er = execReport(orderId, ExecType.NEW, OrdStatus.NEW, side, qty, 0d);
         er.set(new ClOrdID(clOrdId));
-        er.set(new Symbol(symbol));
+        // Echo the order-attribute tags from the request straight into the ExecReport.
+        FixFieldCopier.copyOrderAttributes(message, er);
         copyGoid(message, er);
         send(er);
         log.info("Exchange ACK new clOrdId={} orderId={}", clOrdId, orderId);
@@ -69,7 +69,6 @@ public class ExchangeFixApplication extends MessageCracker implements Applicatio
         String clOrdId = message.getClOrdID().getValue();
         String origClOrdId = message.getOrigClOrdID().getValue();
         char side = message.getSide().getValue();
-        String symbol = message.getSymbol().getValue();
         double qty = message.isSetField(OrderQty.FIELD) ? message.getOrderQty().getValue() : 0d;
         String orderId = orderIdOf(origClOrdId);
         if (orderId == null) {
@@ -80,7 +79,7 @@ public class ExchangeFixApplication extends MessageCracker implements Applicatio
         quickfix.fix44.ExecutionReport er = execReport(orderId, ExecType.REPLACED, OrdStatus.NEW, side, qty, 0d);
         er.set(new ClOrdID(clOrdId));
         er.set(new OrigClOrdID(origClOrdId));
-        er.set(new Symbol(symbol));
+        FixFieldCopier.copyOrderAttributes(message, er);
         copyGoid(message, er);
         send(er);
         log.info("Exchange ACK replace clOrdId={} orig={} orderId={}", clOrdId, origClOrdId, orderId);
@@ -90,7 +89,6 @@ public class ExchangeFixApplication extends MessageCracker implements Applicatio
         String clOrdId = message.getClOrdID().getValue();
         String origClOrdId = message.getOrigClOrdID().getValue();
         char side = message.getSide().getValue();
-        String symbol = message.getSymbol().getValue();
         String orderId = orderIdOf(origClOrdId);
         if (orderId == null) {
             orderId = "EX-" + incr("exch:seq:oid");
@@ -100,7 +98,7 @@ public class ExchangeFixApplication extends MessageCracker implements Applicatio
         quickfix.fix44.ExecutionReport er = execReport(orderId, ExecType.CANCELED, OrdStatus.CANCELED, side, 0d, 0d);
         er.set(new ClOrdID(clOrdId));
         er.set(new OrigClOrdID(origClOrdId));
-        er.set(new Symbol(symbol));
+        FixFieldCopier.copyOrderAttributes(message, er);
         copyGoid(message, er);
         send(er);
         log.info("Exchange ACK cancel clOrdId={} orig={} orderId={}", clOrdId, origClOrdId, orderId);

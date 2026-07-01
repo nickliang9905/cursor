@@ -293,6 +293,8 @@ public class GatewayFixApplication extends MessageCracker implements Application
         final Double cumQty = message.isSetField(CumQty.FIELD) ? message.getCumQty().getValue() : null;
         final Double leavesQty = message.isSetField(LeavesQty.FIELD) ? message.getLeavesQty().getValue() : null;
         final Double avgPx = message.isSetField(AvgPx.FIELD) ? message.getAvgPx().getValue() : null;
+        final Double reportOrderQty = message.isSetField(OrderQty.FIELD) ? message.getOrderQty().getValue() : null;
+        final Double reportPrice = message.isSetField(Price.FIELD) ? message.getPrice().getValue() : null;
 
         lock.runLocked(goid, LOCK_LEASE, LOCK_WAIT, () -> {
             Order order = orderStore.get(goid);
@@ -314,6 +316,13 @@ public class GatewayFixApplication extends MessageCracker implements Application
             }
             if (avgPx != null) {
                 order.setAvgPx(avgPx);
+            }
+            // Keep the authoritative order in sync with an accepted replace (new qty/price).
+            if (reportOrderQty != null) {
+                order.setOrderQty(reportOrderQty);
+            }
+            if (reportPrice != null) {
+                order.setPrice(reportPrice);
             }
             order.setLastExecId(execId);
 
@@ -347,6 +356,13 @@ public class GatewayFixApplication extends MessageCracker implements Application
             back.set(new AvgPx(order.getAvgPx()));
             back.set(new ClOrdID(upClOrdId));
             back.set(new Symbol(order.getSymbol()));
+            // Enrich order-attribute tags from the single authoritative order record, so the
+            // client always gets a complete ExecReport regardless of what downstream echoed.
+            back.set(new OrderQty(order.getOrderQty()));
+            back.set(new OrdType(order.getOrdType()));
+            if (order.getPrice() > 0) {
+                back.set(new Price(order.getPrice()));
+            }
             if (execType == ExecType.REPLACED || execType == ExecType.CANCELED
                     || execType == ExecType.PENDING_REPLACE || execType == ExecType.PENDING_CANCEL) {
                 back.set(new OrigClOrdID(clientOrig));

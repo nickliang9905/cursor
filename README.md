@@ -122,7 +122,16 @@ redis-cli GET order:G20260701-1
 
 ---
 
-## 5. 生产化建议（本示例为求简洁未全部实现）
+## 5. ExecutionReport 字段太多怎么处理？
+
+`ExecutionReport(35=8)` 要回显大量订单属性 + 执行结果。**不要整包盲拷**（Header/Trailer、`ClOrdID`、`TransactTime` 等不能照抄，重复组要按组拷）。本工程给出两种可组合的做法：
+
+- **方式 B：从请求直接回显 tag**（在生成回报的服务，即 `fix-exchange-sim`）——`FixFieldCopier.copyOrderAttributes(request, execReport)` 用白名单把 `Account/Symbol/Side/OrderQty/OrdType/Price/TimeInForce/...` 等平铺字段以「字符串到字符串」的方式搬过去（QuickFIX/J 里所有字段底层都是字符串，`getString(tag)`→`setString(tag,v)` 最安全），重复组 `NoPartyIDs(453)` 用 group-aware 方式拷。
+- **方式 A：从「那一份订单」重建（推荐）**（在 `fix-gateway`）——面向客户端的 ExecReport 的订单属性从权威库 `order:{GOID}` 取，执行结果字段（`ExecID/ExecType/OrdStatus/CumQty/LeavesQty/AvgPx`）从入站回报取。好处：部分成交/多笔回报/跨跳都一致，不依赖下游是否回显齐全；改单被接受时会把新 `OrderQty/Price` 同步回订单，回报永远完整一致。
+
+代码：`fix-common/.../fix/FixFieldCopier.java`、`ExchangeFixApplication`（方式 B）、`GatewayFixApplication` 的 ExecReport 构建（方式 A）。运行后客户端日志可见回报已带 `symbol/ordType/orderQty/price`，且改单后 `orderQty` 变为 150。
+
+## 6. 生产化建议（本示例为求简洁未全部实现）
 
 - QuickFIX/J 消息存储改用 `JdbcStoreFactory` 或文件存储，保证序列号/重传跨重启不丢（本示例用 `MemoryStoreFactory`）。
 - 在途竞态可改为「排队」而非「拒绝」以降低拒单率。
@@ -131,12 +140,13 @@ redis-cli GET order:G20260701-1
 
 ---
 
-## 6. 代码导览
+## 7. 代码导览
 
 - `fix-common/.../id/GoidGenerator.java` — 全局订单号
 - `fix-common/.../store/RedisOrderStore.java` — 唯一权威订单库
 - `fix-common/.../store/HopMappingStore.java` — 每跳 ClOrdID↔GOID 映射（含 d2g/d2u/cur/u2g）
 - `fix-common/.../lock/RedisDistributedLock.java` — 同一 GOID 串行化
+- `fix-common/.../fix/FixFieldCopier.java` — ExecReport 字段回显（白名单 + 重复组）
 - `fix-gateway/.../GatewayFixApplication.java` — 入口：建单/改单/撤单/回报，状态机与链推进
 - `fix-router/.../RouterFixApplication.java` — 中间跳：透传 GOID + 重写 ClOrdID
 - `fix-exchange-sim/.../ExchangeFixApplication.java` — 自动回报，OrderID 稳定

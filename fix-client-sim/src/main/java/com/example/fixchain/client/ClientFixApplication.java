@@ -40,11 +40,16 @@ public class ClientFixApplication extends MessageCracker implements Application 
 
     public void onMessage(quickfix.fix44.ExecutionReport er, SessionID sessionID) throws FieldNotFound {
         String goid = er.isSetField(FixTags.GOID) ? er.getString(FixTags.GOID) : "-";
-        log.info("<== ExecReport clOrdId={} orderId={} execType={} ordStatus={} leaves={} cum={} GOID={}",
+        String symbol = er.isSetField(quickfix.field.Symbol.FIELD) ? er.getString(quickfix.field.Symbol.FIELD) : "-";
+        String ordType = er.isSetField(OrdType.FIELD) ? er.getString(OrdType.FIELD) : "-";
+        String orderQty = er.isSetField(OrderQty.FIELD) ? er.getString(OrderQty.FIELD) : "-";
+        String px = er.isSetField(Price.FIELD) ? er.getString(Price.FIELD) : "-";
+        log.info("<== ExecReport clOrdId={} orderId={} execType={} ordStatus={} symbol={} ordType={} orderQty={} price={} leaves={} cum={} GOID={}",
                 er.getClOrdID().getValue(),
                 er.getOrderID().getValue(),
                 er.getExecType().getValue(),
                 er.getOrdStatus().getValue(),
+                symbol, ordType, orderQty, px,
                 er.getLeavesQty().getValue(),
                 er.getCumQty().getValue(),
                 goid);
