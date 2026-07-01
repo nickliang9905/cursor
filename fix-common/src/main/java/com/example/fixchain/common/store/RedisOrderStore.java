@@ -19,11 +19,10 @@ public class RedisOrderStore {
     private static final String KEY_PREFIX = "order:";
 
     private final StringRedisTemplate redis;
-    private final ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
-    public RedisOrderStore(StringRedisTemplate redis, ObjectMapper objectMapper) {
+    public RedisOrderStore(StringRedisTemplate redis) {
         this.redis = redis;
-        this.objectMapper = objectMapper;
     }
 
     private static String key(String goid) {
