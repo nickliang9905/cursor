@@ -1,5 +1,6 @@
 package com.example.fixchain.gateway;
 
+import com.example.fixchain.common.fix.FixFieldCopier;
 import com.example.fixchain.common.fix.FixTags;
 import com.example.fixchain.common.fix.OrdStatusMapper;
 import com.example.fixchain.common.id.GoidGenerator;
@@ -113,6 +114,9 @@ public class GatewayFixApplication extends MessageCracker implements Application
         if (message.isSetPrice()) {
             order.setPrice(message.getPrice().getValue());
         }
+        // Stash the common 35=D order-attribute tags on the authoritative record so we can rebuild
+        // a complete 35=8 later, regardless of what any downstream hop echoes back.
+        order.setCommonFields(FixFieldCopier.extractCommonFields(message));
         order.setState(OrderState.PENDING_NEW);
         if (!orderStore.createIfAbsent(order)) {
             log.warn("Order already exists for goid={}, skipping", goid);
@@ -138,6 +142,9 @@ public class GatewayFixApplication extends MessageCracker implements Application
         if (message.isSetPrice()) {
             out.set(new Price(order.getPrice()));
         }
+        // Carry the common attributes (Account/Currency/TimeInForce/HandlInst/...) plus any party
+        // group downstream, so the whole chain sees the same 35=D fields.
+        FixFieldCopier.copyOrderAttributes(message, out);
         out.setString(FixTags.GOID, goid);
         send(out, GatewaySessions.ROUTER);
         log.info("NewOrder client={} clOrdId={} -> goid={} down={}", clientComp, clientClOrdId, goid, downClOrdId);
@@ -208,6 +215,7 @@ public class GatewayFixApplication extends MessageCracker implements Application
             if (hasPrice) {
                 out.set(new Price(newPrice));
             }
+            FixFieldCopier.copyOrderAttributes(message, out);
             out.setString(FixTags.GOID, goid);
             send(out, GatewaySessions.ROUTER);
             log.info("Replace goid={} client {}->{} down {}->{}", goid, clientOrig, clientNew, downOrig, downNew);
@@ -268,6 +276,7 @@ public class GatewayFixApplication extends MessageCracker implements Application
             out.set(new Symbol(order.getSymbol()));
             out.set(new TransactTime(LocalDateTime.now()));
             out.set(new OrderQty(order.getOrderQty()));
+            FixFieldCopier.copyOrderAttributes(message, out);
             out.setString(FixTags.GOID, goid);
             send(out, GatewaySessions.ROUTER);
             log.info("Cancel goid={} client {}->{} down {}->{}", goid, clientOrig, clientNew, downOrig, downNew);
@@ -295,6 +304,7 @@ public class GatewayFixApplication extends MessageCracker implements Application
         final Double avgPx = message.isSetField(AvgPx.FIELD) ? message.getAvgPx().getValue() : null;
         final Double reportOrderQty = message.isSetField(OrderQty.FIELD) ? message.getOrderQty().getValue() : null;
         final Double reportPrice = message.isSetField(Price.FIELD) ? message.getPrice().getValue() : null;
+        final java.util.Map<String, String> reportCommon = FixFieldCopier.extractCommonFields(message);
 
         lock.runLocked(goid, LOCK_LEASE, LOCK_WAIT, () -> {
             Order order = orderStore.get(goid);
@@ -323,6 +333,11 @@ public class GatewayFixApplication extends MessageCracker implements Application
             }
             if (reportPrice != null) {
                 order.setPrice(reportPrice);
+            }
+            // Refresh the stored common attributes with anything the venue echoed (report-driven,
+            // same idea as qty/price above), so an accepted amend keeps the record complete.
+            if (!reportCommon.isEmpty()) {
+                order.getCommonFields().putAll(reportCommon);
             }
             order.setLastExecId(execId);
 
@@ -355,6 +370,10 @@ public class GatewayFixApplication extends MessageCracker implements Application
             back.set(new CumQty(order.getCumQty()));
             back.set(new AvgPx(order.getAvgPx()));
             back.set(new ClOrdID(upClOrdId));
+            // Replay the common 35=D attributes from the authoritative record first; the typed
+            // fields below then override qty/price/etc with the current authoritative values.
+            FixFieldCopier.applyCommonFields(order.getCommonFields(), back);
+            FixFieldCopier.copyPartyIds(message, back);
             back.set(new Symbol(order.getSymbol()));
             // Enrich order-attribute tags from the single authoritative order record, so the
             // client always gets a complete ExecReport regardless of what downstream echoed.

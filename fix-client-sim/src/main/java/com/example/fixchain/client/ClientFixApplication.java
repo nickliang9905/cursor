@@ -15,7 +15,10 @@ import quickfix.Session;
 import quickfix.SessionID;
 import quickfix.SessionNotFound;
 import quickfix.UnsupportedMessageType;
+import quickfix.field.Account;
 import quickfix.field.ClOrdID;
+import quickfix.field.Currency;
+import quickfix.field.HandlInst;
 import quickfix.field.OrdStatus;
 import quickfix.field.OrdType;
 import quickfix.field.OrderQty;
@@ -24,6 +27,7 @@ import quickfix.field.Price;
 import quickfix.field.Side;
 import quickfix.field.Symbol;
 import quickfix.field.Text;
+import quickfix.field.TimeInForce;
 import quickfix.field.TransactTime;
 
 import java.time.LocalDateTime;
@@ -44,12 +48,15 @@ public class ClientFixApplication extends MessageCracker implements Application 
         String ordType = er.isSetField(OrdType.FIELD) ? er.getString(OrdType.FIELD) : "-";
         String orderQty = er.isSetField(OrderQty.FIELD) ? er.getString(OrderQty.FIELD) : "-";
         String px = er.isSetField(Price.FIELD) ? er.getString(Price.FIELD) : "-";
-        log.info("<== ExecReport clOrdId={} orderId={} execType={} ordStatus={} symbol={} ordType={} orderQty={} price={} leaves={} cum={} GOID={}",
+        String account = er.isSetField(Account.FIELD) ? er.getString(Account.FIELD) : "-";
+        String tif = er.isSetField(TimeInForce.FIELD) ? er.getString(TimeInForce.FIELD) : "-";
+        String ccy = er.isSetField(Currency.FIELD) ? er.getString(Currency.FIELD) : "-";
+        log.info("<== ExecReport clOrdId={} orderId={} execType={} ordStatus={} symbol={} ordType={} orderQty={} price={} account={} tif={} ccy={} leaves={} cum={} GOID={}",
                 er.getClOrdID().getValue(),
                 er.getOrderID().getValue(),
                 er.getExecType().getValue(),
                 er.getOrdStatus().getValue(),
-                symbol, ordType, orderQty, px,
+                symbol, ordType, orderQty, px, account, tif, ccy,
                 er.getLeavesQty().getValue(),
                 er.getCumQty().getValue(),
                 goid);
@@ -84,7 +91,7 @@ public class ClientFixApplication extends MessageCracker implements Application 
             String c3 = "C3-" + suffix;
 
             Thread.sleep(1500);
-            log.info("==> NewOrderSingle clOrdId={} BUY 100 AAPL @ 10.00", c1);
+            log.info("==> NewOrderSingle clOrdId={} BUY 100 AAPL @ 10.00 acct=ACC1 tif=0 ccy=USD", c1);
             quickfix.fix44.NewOrderSingle nos = new quickfix.fix44.NewOrderSingle();
             nos.set(new ClOrdID(c1));
             nos.set(new Side(Side.BUY));
@@ -93,6 +100,11 @@ public class ClientFixApplication extends MessageCracker implements Application 
             nos.set(new Symbol("AAPL"));
             nos.set(new OrderQty(100));
             nos.set(new Price(10.00));
+            // "Common" 35=D attributes that must survive round-trip into the 35=8 reports.
+            nos.set(new Account("ACC1"));
+            nos.set(new Currency("USD"));
+            nos.set(new TimeInForce(TimeInForce.DAY));
+            nos.set(new HandlInst(HandlInst.AUTOMATED_EXECUTION_ORDER_PRIVATE_NO_BROKER_INTERVENTION));
             Session.sendToTarget(nos, GATEWAY);
 
             Thread.sleep(2000);

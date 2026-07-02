@@ -129,6 +129,28 @@ redis-cli GET order:G20260701-1
 - **方式 B：从请求直接回显 tag**（在生成回报的服务，即 `fix-exchange-sim`）——`FixFieldCopier.copyOrderAttributes(request, execReport)` 用白名单把 `Account/Symbol/Side/OrderQty/OrdType/Price/TimeInForce/...` 等平铺字段以「字符串到字符串」的方式搬过去（QuickFIX/J 里所有字段底层都是字符串，`getString(tag)`→`setString(tag,v)` 最安全），重复组 `NoPartyIDs(453)` 用 group-aware 方式拷。
 - **方式 A：从「那一份订单」重建（推荐）**（在 `fix-gateway`）——面向客户端的 ExecReport 的订单属性从权威库 `order:{GOID}` 取，执行结果字段（`ExecID/ExecType/OrdStatus/CumQty/LeavesQty/AvgPx`）从入站回报取。好处：部分成交/多笔回报/跨跳都一致，不依赖下游是否回显齐全；改单被接受时会把新 `OrderQty/Price` 同步回订单，回报永远完整一致。
 
+### 5.1 `35=D` 的「共同字段」如何回到 `35=8`
+
+`OrderQty/Price/Symbol/Side/OrdType` 这几个字段网关本来就以强类型列存在订单里、回报里逐条重建。但 `35=D` 里还有一批**共同字段**（`Account(1)/Currency(15)/HandlInst(21)/SecurityIDSource(22)/SecurityID(48)/TimeInForce(59)/ExDestination(100)/MinQty(110)/MaxFloor(111)` 以及重复组 `NoPartyIDs(453)`）——它们既不是执行结果，也没有强类型列。以前网关在入口会**重建**一条精简的下游 `NewOrderSingle`，这些共同字段没被带下去，于是在回给客户端的 `35=8` 里丢失。
+
+现在的处理（方式 A + B 组合，端到端）：
+
+1. **入口暂存**：网关收到 `35=D` 时用 `FixFieldCopier.extractCommonFields(...)` 把这些共同字段（`tag→字符串`）存进权威订单 `order:{GOID}.commonFields`。
+2. **透传下游**：出站的 `NewOrderSingle / CancelReplace / Cancel` 都用 `FixFieldCopier.copyOrderAttributes(request, out)` 把共同字段（含 `NoPartyIDs` 重复组）带到 router / exchange，`exchange-sim` 因此也能原样回显（方式 B）。
+3. **回报重建**：网关收到入站 `35=8` 时，先把回报里回显的共同字段合并回订单（与 `OrderQty/Price` 一样「以回报为准」刷新），再从 `order.commonFields` 把它们平铺回客户端 `35=8`，最后才 set 强类型字段覆盖 `OrderQty/Price`。因此**即使客户端只在首个 `35=D` 里带了这些字段，后续的改单 / 撤单回报也始终带着它们**。
+
+代码：`fix-common/.../fix/FixFieldCopier.java`（`extractCommonFields/applyCommonFields/COMMON_ATTRIBUTE_TAGS`）、`fix-common/.../model/Order.java`（`commonFields`）、`GatewayFixApplication`（暂存 / 透传 / 重建）、`ExchangeFixApplication`（方式 B 回显）。
+
+客户端脚本首个 `35=D` 现在会带 `Account=ACC1 / Currency=USD / TimeInForce=DAY / HandlInst=1`，运行后三条回报（下单 / 改单 / 撤单）都能看到：
+
+```
+<== ExecReport clOrdId=C1-... execType=0 ordStatus=0 symbol=AAPL ordType=2 orderQty=100 price=10 account=ACC1 tif=0 ccy=USD ... GOID=G...-1
+<== ExecReport clOrdId=C2-... execType=5 ordStatus=0 symbol=AAPL ordType=2 orderQty=150 price=10.5 account=ACC1 tif=0 ccy=USD ... GOID=G...-1
+<== ExecReport clOrdId=C3-... execType=4 ordStatus=4 symbol=AAPL ordType=2 orderQty=150 price=10.5 account=ACC1 tif=0 ccy=USD ... GOID=G...-1
+```
+
+`redis-cli GET order:{GOID}` 里能看到 `"commonFields":{"1":"ACC1","15":"USD","21":"1","59":"0"}`。
+
 代码：`fix-common/.../fix/FixFieldCopier.java`、`ExchangeFixApplication`（方式 B）、`GatewayFixApplication` 的 ExecReport 构建（方式 A）。运行后客户端日志可见回报已带 `symbol/ordType/orderQty/price`，且改单后 `orderQty` 变为 150。
 
 ## 6. 生产化建议（本示例为求简洁未全部实现）

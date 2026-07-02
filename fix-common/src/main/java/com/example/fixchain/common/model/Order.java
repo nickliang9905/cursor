@@ -1,5 +1,8 @@
 package com.example.fixchain.common.model;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+
 /**
  * The single authoritative order aggregate. Exactly ONE copy of this exists in Redis,
  * keyed by {@link #goid} (the Global Order ID). Every service in the FIX chain reads and
@@ -41,6 +44,15 @@ public class Order {
     private double cumQty;
     private double leavesQty;
     private double avgPx;
+
+    /**
+     * The "common" order-attribute tags echoed from the original NewOrderSingle(35=D) that are
+     * NOT already carried as typed columns above (e.g. Account/Currency/TimeInForce/HandlInst/
+     * SecurityID...). Stored as tag(as string) -> raw string value so any FIX field round-trips
+     * losslessly, and so the authoritative record alone can rebuild a complete ExecutionReport
+     * (35=8) without depending on whether a downstream hop echoed them back.
+     */
+    private Map<String, String> commonFields = new LinkedHashMap<>();
 
     private OrderState state;
     /** Optimistic-lock version; bumped on every persisted mutation. */
@@ -99,6 +111,11 @@ public class Order {
 
     public double getAvgPx() { return avgPx; }
     public void setAvgPx(double avgPx) { this.avgPx = avgPx; }
+
+    public Map<String, String> getCommonFields() { return commonFields; }
+    public void setCommonFields(Map<String, String> commonFields) {
+        this.commonFields = commonFields == null ? new LinkedHashMap<>() : commonFields;
+    }
 
     public OrderState getState() { return state; }
     public void setState(OrderState state) { this.state = state; }

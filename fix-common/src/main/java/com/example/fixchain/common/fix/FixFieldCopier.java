@@ -20,6 +20,8 @@ import quickfix.field.Symbol;
 import quickfix.field.TimeInForce;
 
 import java.util.Iterator;
+import java.util.LinkedHashMap;
+import java.util.Map;
 
 /**
  * Utility to "echo" the order-attribute tags from a request (e.g. NewOrderSingle /
@@ -50,6 +52,25 @@ public final class FixFieldCopier {
             Side.FIELD              // 54
     };
 
+    /**
+     * The subset of {@link #ORDER_ATTRIBUTE_TAGS} that the gateway's authoritative order does NOT
+     * already keep as a typed column (Symbol/Side/OrdType/OrderQty/Price are typed). These are the
+     * "common" flat tags of a NewOrderSingle(35=D) that would otherwise be lost when the gateway
+     * rebuilds the outbound order, so they are stashed on the order and replayed onto the
+     * client-facing ExecutionReport(35=8).
+     */
+    public static final int[] COMMON_ATTRIBUTE_TAGS = new int[]{
+            Account.FIELD,          // 1
+            Currency.FIELD,         // 15
+            HandlInst.FIELD,        // 21
+            SecurityIDSource.FIELD, // 22
+            SecurityID.FIELD,       // 48
+            TimeInForce.FIELD,      // 59
+            ExDestination.FIELD,    // 100
+            MinQty.FIELD,           // 110
+            MaxFloor.FIELD          // 111
+    };
+
     private FixFieldCopier() {
     }
 
@@ -57,6 +78,39 @@ public final class FixFieldCopier {
     public static void copyOrderAttributes(FieldMap source, FieldMap target) {
         copyFields(source, target, ORDER_ATTRIBUTE_TAGS);
         copyPartyIds(source, target);
+    }
+
+    /**
+     * Pull the {@link #COMMON_ATTRIBUTE_TAGS} present on {@code source} into a tag->string map so
+     * they can be persisted on the authoritative order and later replayed. Returns a mutable map
+     * (possibly empty, never {@code null}) keyed by the tag number as a string.
+     */
+    public static Map<String, String> extractCommonFields(FieldMap source) {
+        Map<String, String> out = new LinkedHashMap<>();
+        for (int tag : COMMON_ATTRIBUTE_TAGS) {
+            if (source.isSetField(tag)) {
+                try {
+                    out.put(Integer.toString(tag), source.getString(tag));
+                } catch (FieldNotFound ignored) {
+                    // isSetField guarded this; ignore defensively
+                }
+            }
+        }
+        return out;
+    }
+
+    /** Replay a previously {@link #extractCommonFields(FieldMap) extracted} map onto a target. */
+    public static void applyCommonFields(Map<String, String> fields, FieldMap target) {
+        if (fields == null || fields.isEmpty()) {
+            return;
+        }
+        for (Map.Entry<String, String> e : fields.entrySet()) {
+            try {
+                target.setString(Integer.parseInt(e.getKey()), e.getValue());
+            } catch (NumberFormatException ignored) {
+                // skip any non-numeric key defensively
+            }
+        }
     }
 
     /** Copy an explicit list of flat tags, string-to-string, skipping ones not set on source. */
